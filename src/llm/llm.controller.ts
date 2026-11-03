@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import Anthropic from '@anthropic-ai/sdk';
 import { LlmService } from './llm.service.js';
@@ -13,6 +13,7 @@ export class LlmController {
   }
 
   @Post('chat/stream')
+  @HttpCode(200)
   async chatStream(
     @Body() body: { messages: Anthropic.MessageParam[]; system?: string },
     @Res() res: Response,
