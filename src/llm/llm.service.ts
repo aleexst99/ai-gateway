@@ -26,4 +26,13 @@ export class LlmService {
       .map((block) => block.text)
       .join('');
   }
+
+  stream(messages: Anthropic.MessageParam[], system?: string) {
+    return this.client.messages.stream({
+      model: 'claude-haiku-5-5',
+      max_tokens: 1024,
+      system,
+      messages,
+    });
+  }
 }
