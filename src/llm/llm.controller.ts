@@ -1,8 +1,9 @@
-import { Body, Controller, Get, HttpCode, Post, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import Anthropic from '@anthropic-ai/sdk';
 import { LlmService } from './llm.service.js';
 import { ChatRequestDto } from './dto/chat-request.dto.js';
+import { searchRepositories } from './tools/github.tools.js';
 
 @Controller('llm')
 export class LlmController {
@@ -11,6 +12,10 @@ export class LlmController {
   @Get('test')
   test() {
     return this.llmService.complete('Write a haiku about the ocean.');
+  }
+  @Get('tools-test')
+  toolsTest(@Query('q') q: string) {
+    return searchRepositories({ query: q, language: 'TypeScript' });
   }
 
   @Post('chat/stream')
