@@ -1,13 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
-import { searchRepositories, searchRepositoriesTool } from './tools/github.tools.js';
+import { searchRepositories, searchRepositoriesTool, getNpmPackage, getNpmPackageTool } from './tools/github.tools.js';
 
 
 @Injectable()
 export class LlmService {
   private readonly client: Anthropic;
-  private readonly tools: Anthropic.Tool[] = [searchRepositoriesTool];
+  private readonly tools: Anthropic.Tool[] = [searchRepositoriesTool, getNpmPackageTool];
+
 
 
   constructor(private readonly configService: ConfigService) {
@@ -45,6 +46,9 @@ export class LlmService {
     switch (name) {
       case 'search_repositories':
         return searchRepositories(input as { query: string; language?: string });
+
+      case 'get_npm_package':
+        return getNpmPackage(input as { name: string });
       default:
         throw new Error(`Herramienta desconocida: ${name}`);
     }
