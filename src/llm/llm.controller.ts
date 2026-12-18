@@ -52,4 +52,44 @@ export class LlmController {
       res.end();
     }
   }
+
+  @Post('agent/stream')
+  @HttpCode(200)
+  async agentStream(
+    @Body() body: ChatRequestDto,
+    @Res() res: Response,
+  ) {
+    // Cabeceras SSE, igual que en chatStream
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders();
+
+    // [1] Un AbortController propio para poder cancelar el agente
+    const controller = new AbortController();
+
+    // [2] Si el cliente se desconecta, cancelamos
+    res.on('close', () => {
+      controller.abort();
+    });
+
+    try {
+      // [3] Recorremos los eventos del agente
+      for await (const event of this.llmService.runAgentStream(
+        body.messages,
+        body.system,
+        controller.signal,
+      )) {
+        res.write(`data: ${JSON.stringify(event)}\n\n`);
+      }
+    } catch (error) {
+      // [4] Solo avisamos si el cliente sigue ahí
+      if (!controller.signal.aborted) {
+        const message = error instanceof Error ? error.message : 'Unknown error';
+        res.write(`data: ${JSON.stringify({ type: 'error', message })}\n\n`);
+      }
+    } finally {
+      res.end();
+    }
+  }
 }
