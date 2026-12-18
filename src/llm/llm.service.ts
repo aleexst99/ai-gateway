@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
-import { searchRepositories, searchRepositoriesTool, getNpmPackage, getNpmPackageTool } from './tools/github.tools.js';
-
+import { searchRepositories, searchRepositoriesTool } from './tools/github.tool.js';
+import { getNpmPackage, getNpmPackageTool } from './tools/npm.tool.js';
+import type { AgentEvent } from './agent-event.js';
 
 @Injectable()
 export class LlmService {
@@ -105,5 +106,75 @@ export class LlmService {
     }
 
     return 'El agente ha alcanzado el límite de iteraciones sin terminar.';
+  }
+
+  async *runAgentStream(
+    messages: Anthropic.MessageParam[],
+    system?: string,
+    signal?: AbortSignal,
+  ): AsyncGenerator<AgentEvent> {
+    // La conversación que irá creciendo: empieza con lo que envía el chat
+    const history: Anthropic.MessageParam[] = [...messages];
+    const MAX_ITERATIONS = 5;
+
+    for (let i = 0; i < MAX_ITERATIONS; i++) {
+      // 1. Pedimos a Claude que responda, en streaming y con las herramientas disponibles
+      const stream = this.client.messages.stream(
+        {
+          model: 'claude-haiku-5-5',
+          max_tokens: 2048,
+          system,
+          tools: this.tools,
+          messages: history,
+        },
+        { signal },
+      );
+
+      // 2. Cada trozo de texto que escribe Claude se lo pasamos a Angular al momento
+      for await (const event of stream) {
+        if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
+          yield { type: 'text_delta', text: event.delta.text };
+        }
+      }
+
+      // 3. Cuando Claude termina de hablar, recuperamos su respuesta completa
+      const response = await stream.finalMessage();
+      history.push({ role: 'assistant', content: response.content });
+
+      // 4. ¿Ha pedido alguna herramienta? Si no, ha terminado
+      if (response.stop_reason !== 'tool_use') {
+        yield { type: 'done' };
+        return;
+      }
+
+      // 5. Sí ha pedido herramientas: las ejecutamos una a una
+      const toolResults: Anthropic.ToolResultBlockParam[] = [];
+
+      for (const block of response.content) {
+        if (block.type !== 'tool_use') continue;
+
+        yield { type: 'tool_start', id: block.id, name: block.name, input: block.input };
+
+        try {
+          const result = await this.executeTool(block.name, block.input);
+          toolResults.push({ type: 'tool_result', tool_use_id: block.id, content: result });
+          yield { type: 'tool_end', id: block.id, name: block.name, isError: false };
+        } catch (error) {
+          toolResults.push({
+            type: 'tool_result',
+            tool_use_id: block.id,
+            content: String(error),
+            is_error: true,
+          });
+          yield { type: 'tool_end', id: block.id, name: block.name, isError: true };
+        }
+      }
+
+      // 6. Le damos a Claude los resultados y volvemos al paso 1
+      history.push({ role: 'user', content: toolResults });
+    }
+
+    // Si llega aquí, ha dado 5 vueltas sin terminar: paramos para no gastar sin control
+    yield { type: 'error', message: 'El agente ha alcanzado el límite de iteraciones.' };
   }
 }
