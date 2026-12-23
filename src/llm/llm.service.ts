@@ -122,7 +122,7 @@ export class LlmService {
       const stream = this.client.messages.stream(
         {
           model: 'claude-haiku-5-5',
-          max_tokens: 2048,
+          max_tokens: 8192,
           system,
           tools: this.tools,
           messages: history,
