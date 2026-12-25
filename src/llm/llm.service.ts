@@ -113,7 +113,6 @@ export class LlmService {
     system?: string,
     signal?: AbortSignal,
   ): AsyncGenerator<AgentEvent> {
-    // La conversación que irá creciendo: empieza con lo que envía el chat
     const history: Anthropic.MessageParam[] = [...messages];
     const MAX_ITERATIONS = 5;
 
@@ -122,7 +121,7 @@ export class LlmService {
       const stream = this.client.messages.stream(
         {
           model: 'claude-haiku-5-5',
-          max_tokens: 8192,
+          max_tokens: 16000,
           system,
           tools: this.tools,
           messages: history,
@@ -130,15 +129,22 @@ export class LlmService {
         { signal },
       );
 
-      // 2. Cada trozo de texto que escribe Claude se lo pasamos a Angular al momento
+      // 2. Cada trozo de texto se lo pasamos a Angular al momento
       for await (const event of stream) {
         if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
           yield { type: 'text_delta', text: event.delta.text };
         }
       }
 
-      // 3. Cuando Claude termina de hablar, recuperamos su respuesta completa
+      // 3. Recuperamos la respuesta completa
       const response = await stream.finalMessage();
+
+      // Si se ha cortado por el límite, lo decimos en lugar de dejar una respuesta a medias
+      if (response.stop_reason === 'max_tokens') {
+        yield { type: 'error', message: 'La respuesta se ha cortado por superar el límite de longitud.' };
+        return;
+      }
+
       history.push({ role: 'assistant', content: response.content });
 
       // 4. ¿Ha pedido alguna herramienta? Si no, ha terminado
@@ -147,7 +153,7 @@ export class LlmService {
         return;
       }
 
-      // 5. Sí ha pedido herramientas: las ejecutamos una a una
+      // 5. Ejecutamos las herramientas, avisando de cada una
       const toolResults: Anthropic.ToolResultBlockParam[] = [];
 
       for (const block of response.content) {
@@ -174,7 +180,6 @@ export class LlmService {
       history.push({ role: 'user', content: toolResults });
     }
 
-    // Si llega aquí, ha dado 5 vueltas sin terminar: paramos para no gastar sin control
     yield { type: 'error', message: 'El agente ha alcanzado el límite de iteraciones.' };
   }
 }
