@@ -41,8 +41,8 @@ The watch mode reloads on code changes, **not** on `.env` changes: restart the s
 
 ```
 src/
-├── main.ts                  # Bootstrap: config, CORS, global ValidationPipe, listen
-├── app.module.ts            # Root module: ConfigModule (global) + LlmModule
+├── main.ts                  # Bootstrap: trust proxy, no X-Powered-By, ValidationPipe, CORS, listen
+├── app.module.ts            # Root module: ConfigModule (global), ThrottlerModule + global guard, LlmModule
 └── llm/
     ├── llm.module.ts
     ├── llm.controller.ts    # HTTP endpoints and SSE writing
@@ -59,12 +59,10 @@ src/
 
 | Method and path | Purpose | Used by |
 | --- | --- | --- |
-| `POST /llm/agent/stream` | **Main endpoint.** Runs the agent with tools and streams `AgentEvent`s | The chat in ai-dev-assistant |
-| `POST /llm/chat/stream` | Plain chat without tools; forwards Claude's raw stream events | Nothing at the moment |
-| `GET /llm/agent-test?q=…` | Development only: runs the agent without streaming and returns the final text | Manual testing |
-| `GET /llm/test` | Development only: one fixed prompt, returns the text | Manual testing |
+| `POST /llm/agent/stream` | **The only model endpoint.** Runs the agent with tools and streams `AgentEvent`s | The chat in ai-dev-assistant |
+| `GET /` | Health check ("Hello World!") | Hosting health checks |
 
-Request body for both `POST` endpoints (`ChatRequestDto`):
+Request body (`ChatRequestDto`):
 
 ```json
 { "messages": [{ "role": "user", "content": "…" }], "system": "optional system prompt" }
@@ -124,7 +122,7 @@ Each event is written as one SSE line: `data: {json}` followed by a blank line.
 Follow `agentStream` in `llm.controller.ts` as the template:
 
 1. `@Post()` with `@HttpCode(200)`; take `@Res()` only for streaming endpoints.
-2. Set `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `Connection: keep-alive`, then `res.flushHeaders()`.
+2. Set `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `Connection: keep-alive` and `X-Accel-Buffering: no` (stops reverse proxies from buffering the stream), then `res.flushHeaders()`.
 3. Create an `AbortController`, call `abort()` on `res.on('close')` and pass its `signal` down to every Claude call, so a closed tab stops generation and billing.
 4. In `catch`, write an `error` event only if `!controller.signal.aborted`. Once headers are sent, errors travel as events, not HTTP status codes.
 5. Always `res.end()` in `finally`.
@@ -140,13 +138,22 @@ Then register it in `LlmService`: add the definition to `tools` and a `case` to 
 
 Copied integrations are a common source of bugs: headers, URL encoding and response shapes differ between APIs. Check each API's documentation.
 
+### Rate limiting
+
+`@nestjs/throttler` runs as a global guard (`APP_GUARD`) on every route, per client IP:
+
+- `minute`: 10 requests per 60 seconds.
+- `day`: 100 requests per 24 hours.
+
+Over the limit the response is `429 Too Many Requests`. Responses carry `X-RateLimit-*` headers. `trust proxy` is set to `1` in `main.ts` so the client IP comes from the hosting proxy's `X-Forwarded-For`; without it every user would share the proxy's IP and one limit. Counters live in memory: they reset on restart and are not shared between instances.
+
 ## Never do this
 
 - **Never log, return or expose the API key**, not even partially.
 - **Never accept `model`, `max_tokens` or other provider settings from the client.** The gateway decides them; a browser user could otherwise choose the most expensive model.
 - **Never set CORS `origin` to `true` or `*`.** Only the configured frontend origin.
 - **Never create new `GET` endpoints that call the model.** Browsers and tools repeat and prefetch `GET` requests, which runs the model, and charges, more than once.
-- **Never remove `MAX_ITERATIONS`** or the abort handling.
+- **Never remove `MAX_ITERATIONS`**, the abort handling or the rate limit.
 - **Never change `AgentEvent` on one side only.**
 - **Never trust tool input or tool output.** Model-generated input and third-party API responses are external data: validate inputs and treat outputs as untrusted text.
 - **Never commit `.env`.**
@@ -164,7 +171,7 @@ Copied integrations are a common source of bugs: headers, URL encoding and respo
    ```
 
    Expected: `tool_start`/`tool_end` pairs with matching ids, then `text_delta` events, then `done`.
-3. An invalid body (`-d '{}'`) returns `400 Bad Request`.
+3. An invalid body (`-d '{}'`) returns `400 Bad Request`, and the 11th request within a minute returns `429 Too Many Requests`.
 4. Cancelling a long request with Ctrl+C stops generation on the server.
 5. If endpoints, the protocol or conventions changed, update this file.
 
@@ -172,6 +179,6 @@ Copied integrations are a common source of bugs: headers, URL encoding and respo
 
 - `LlmService` does too much (client, chat, agent loop, tool registry). Planned: move the agent into its own `AgentModule` under `src/agent/`.
 - Tool inputs are cast with `as`, not validated at runtime.
-- The development `GET` endpoints must be removed or protected before deployment.
 - The generated `*.spec.ts` files for the LLM module fail: they do not provide a mocked `ConfigService` or Anthropic client.
-- No rate limiting per client yet, and the `X-Powered-By: Express` header is still sent.
+- Rate-limit counters are in memory: a restart resets them, and several instances would need a shared store (Redis).
+- No authentication: anyone with the URL can use the agent within the rate limit. The Anthropic spending limit is the final cost cap.
