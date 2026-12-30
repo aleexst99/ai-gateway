@@ -5,6 +5,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { LlmModule } from './llm/llm.module.js';
+import { AuthController } from './auth/auth.controller.js';
 
 @Module({
   imports: [
@@ -17,7 +18,7 @@ import { LlmModule } from './llm/llm.module.js';
     ]),
     LlmModule,
   ],
-  controllers: [AppController],
+  controllers: [AppController, AuthController],
   providers: [
     AppService,
     // APP_GUARD aplica el ThrottlerGuard a TODAS las rutas de la app

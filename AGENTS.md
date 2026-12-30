@@ -45,7 +45,8 @@ src/
 ├── main.ts                  # Bootstrap: trust proxy, no X-Powered-By, ValidationPipe, CORS, listen
 ├── app.module.ts            # Root module: ConfigModule (global), ThrottlerModule + global guard, LlmModule
 ├── auth/
-│   └── access-code.guard.ts # Checks the x-access-code header on /llm routes
+│   ├── access-code.guard.ts # Checks the x-access-code header
+│   └── auth.controller.ts   # POST /auth/verify
 └── llm/
     ├── llm.module.ts
     ├── llm.controller.ts    # HTTP endpoints and SSE writing
@@ -63,6 +64,7 @@ src/
 | Method and path | Purpose | Used by |
 | --- | --- | --- |
 | `POST /llm/agent/stream` | **The only model endpoint.** Runs the agent with tools and streams `AgentEvent`s | The chat in ai-dev-assistant |
+| `POST /auth/verify` | Checks `x-access-code` without calling the model: `204` if valid, `401` if not | The access form in ai-dev-assistant |
 | `GET /` | Health check ("Hello World!") | Hosting health checks |
 
 Every `/llm` request must send the header `x-access-code` with the value of `ACCESS_CODE`; otherwise it gets `401 Unauthorized`.
@@ -145,7 +147,7 @@ Copied integrations are a common source of bugs: headers, URL encoding and respo
 
 ### Access code
 
-`AccessCodeGuard` (`src/auth/`) protects every route of `LlmController` with `@UseGuards`. It compares SHA-256 hashes of the received and expected codes with `timingSafeEqual`, so response time reveals nothing about the code. The global `ThrottlerGuard` runs first, so wrong codes count toward the rate limit. `GET /` stays public for health checks.
+`AccessCodeGuard` (`src/auth/`) protects every route of `LlmController` and `POST /auth/verify` with `@UseGuards`. It compares SHA-256 hashes of the received and expected codes with `timingSafeEqual`, so response time reveals nothing about the code. The global `ThrottlerGuard` runs first, so wrong codes count toward the rate limit. `GET /` stays public for health checks.
 
 ### Rate limiting
 
