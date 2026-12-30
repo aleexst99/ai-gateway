@@ -33,6 +33,7 @@ Configuration lives in `.env` at the project root. It is git-ignored and must ne
 ANTHROPIC_API_KEY=...                 # required; the app refuses to start without it
 PORT=3001                             # default 3000
 CORS_ORIGIN=http://localhost:4200     # the only browser origin allowed
+ACCESS_CODE=...                       # required; demo code every /llm request must send in x-access-code
 ```
 
 The watch mode reloads on code changes, **not** on `.env` changes: restart the server after editing it.
@@ -43,6 +44,8 @@ The watch mode reloads on code changes, **not** on `.env` changes: restart the s
 src/
 ├── main.ts                  # Bootstrap: trust proxy, no X-Powered-By, ValidationPipe, CORS, listen
 ├── app.module.ts            # Root module: ConfigModule (global), ThrottlerModule + global guard, LlmModule
+├── auth/
+│   └── access-code.guard.ts # Checks the x-access-code header on /llm routes
 └── llm/
     ├── llm.module.ts
     ├── llm.controller.ts    # HTTP endpoints and SSE writing
@@ -61,6 +64,8 @@ src/
 | --- | --- | --- |
 | `POST /llm/agent/stream` | **The only model endpoint.** Runs the agent with tools and streams `AgentEvent`s | The chat in ai-dev-assistant |
 | `GET /` | Health check ("Hello World!") | Hosting health checks |
+
+Every `/llm` request must send the header `x-access-code` with the value of `ACCESS_CODE`; otherwise it gets `401 Unauthorized`.
 
 Request body (`ChatRequestDto`):
 
@@ -138,6 +143,10 @@ Then register it in `LlmService`: add the definition to `tools` and a `case` to 
 
 Copied integrations are a common source of bugs: headers, URL encoding and response shapes differ between APIs. Check each API's documentation.
 
+### Access code
+
+`AccessCodeGuard` (`src/auth/`) protects every route of `LlmController` with `@UseGuards`. It compares SHA-256 hashes of the received and expected codes with `timingSafeEqual`, so response time reveals nothing about the code. The global `ThrottlerGuard` runs first, so wrong codes count toward the rate limit. `GET /` stays public for health checks.
+
 ### Rate limiting
 
 `@nestjs/throttler` runs as a global guard (`APP_GUARD`) on every route, per client IP:
@@ -156,7 +165,7 @@ Over the limit the response is `429 Too Many Requests`. Responses carry `X-RateL
 - **Never remove `MAX_ITERATIONS`**, the abort handling or the rate limit.
 - **Never change `AgentEvent` on one side only.**
 - **Never trust tool input or tool output.** Model-generated input and third-party API responses are external data: validate inputs and treat outputs as untrusted text.
-- **Never commit `.env`.**
+- **Never commit `.env`**, and never hard-code `ACCESS_CODE`.
 
 ## Definition of done
 
@@ -165,13 +174,13 @@ Over the limit the response is `429 Too Many Requests`. Responses carry `X-RateL
 
    ```bash
    curl -sN -X POST http://localhost:3001/llm/agent/stream \
-     -H "Content-Type: application/json" \
+     -H "Content-Type: application/json" -H "x-access-code: $ACCESS_CODE" \
      -d '{"messages":[{"role":"user","content":"What version is rxjs? Also find example repos for Angular signals"}]}' \
      | sed -u -n 's/^data: //p' | jq -c .
    ```
 
    Expected: `tool_start`/`tool_end` pairs with matching ids, then `text_delta` events, then `done`.
-3. An invalid body (`-d '{}'`) returns `400 Bad Request`, and the 11th request within a minute returns `429 Too Many Requests`.
+3. A request without `x-access-code` returns `401 Unauthorized`. With the code, an invalid body (`-d '{}'`) returns `400 Bad Request`, and the 11th request within a minute returns `429 Too Many Requests`.
 4. Cancelling a long request with Ctrl+C stops generation on the server.
 5. If endpoints, the protocol or conventions changed, update this file.
 
@@ -181,4 +190,4 @@ Over the limit the response is `429 Too Many Requests`. Responses carry `X-RateL
 - Tool inputs are cast with `as`, not validated at runtime.
 - The generated `*.spec.ts` files for the LLM module fail: they do not provide a mocked `ConfigService` or Anthropic client.
 - Rate-limit counters are in memory: a restart resets them, and several instances would need a shared store (Redis).
-- No authentication: anyone with the URL can use the agent within the rate limit. The Anthropic spending limit is the final cost cap.
+- The access code is one shared secret, not per-user authentication: anyone who has it can use the agent within the rate limit. Rotate it by changing `ACCESS_CODE`. The Anthropic spending limit is the final cost cap.
