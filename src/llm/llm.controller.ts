@@ -1,8 +1,11 @@
-import { Body, Controller, HttpCode, Post, Res } from '@nestjs/common';
+import { Body, Controller, HttpCode, Post, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { LlmService } from './llm.service.js';
 import { ChatRequestDto } from './dto/chat-request.dto.js';
+import { AccessCodeGuard } from '../auth/access-code.guard.js';
 
+// Todas las rutas de /llm exigen el código de acceso
+@UseGuards(AccessCodeGuard)
 @Controller('llm')
 export class LlmController {
   constructor(private readonly llmService: LlmService) {}
