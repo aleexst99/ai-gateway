@@ -1,132 +1,107 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# ai-gateway
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+NestJS backend for an AI agent that helps Angular developers. It sits between the browser and the Claude API: it keeps the API key server-side, runs the agent loop, executes the tools and streams progress to the UI in real time.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+**Live demo:** [ai-dev-assistant-alpha.vercel.app](https://ai-dev-assistant-alpha.vercel.app) (access code on request; the first request can be slow while the server wakes up)
+**Frontend:** [ai-dev-assistant](https://github.com/aleexst99/ai-dev-assistant) (Angular)
 
-## Description
-
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
-
-## Project setup
-
-```bash
-$ npm install
+```
+ai-dev-assistant  ──HTTP + SSE──►  ai-gateway  ──►  Claude API, GitHub API, npm registry
 ```
 
-## Compile and run the project
+## What it does
+
+- **Agent loop with tool use.** Claude decides when to call a tool. The gateway runs it, returns the result and repeats, up to 5 iterations. If a tool fails, the error goes back to Claude instead of breaking the conversation.
+- **Two real tools:** GitHub repository search and npm package lookup.
+- **Streaming over Server-Sent Events**, with an event protocol of its own, so the frontend does not depend on the provider's format.
+- **Cancellation from end to end.** Closing the tab or pressing Stop aborts the Claude request, so no more tokens are generated or billed.
+- **Evals** that measure how well the generated Angular code follows a set of rules.
+
+## Event protocol
+
+| Event | Meaning | Fields |
+| --- | --- | --- |
+| `text_delta` | A chunk of text | `text` |
+| `tool_start` | A tool starts | `id`, `name`, `input` |
+| `tool_end` | That tool finishes | `id`, `name`, `isError` |
+| `done` | The agent has finished | none |
+| `error` | Failure, or a limit was reached | `message` |
+
+## Security and cost control
+
+| Risk | Measure |
+| --- | --- |
+| Leaked API key | The key lives only in the server environment |
+| Clients choosing an expensive model | Model and token limits are set on the server; unknown fields are rejected with a 400 |
+| Abuse of the public demo | Shared access code, compared in constant time |
+| Request floods | 10 requests per minute and 100 per day for each IP |
+| Calls from other websites | CORS allows a single origin |
+| Endless agent loops | Hard limit of 5 iterations |
+
+## Evals
+
+`npm run eval` compares two system prompts for the Angular generator: a basic one and one with explicit rules. Each prompt solves 3 tasks, 3 times each, and 8 automated checks inspect the generated code: `OnPush`, `inject()`, signal inputs and outputs, built-in control flow with `track`, no `any`, labelled form fields, no `NgModule`, and a file path before each code block.
+
+| Prompt | Checks passed |
+| --- | --- |
+| Basic | 62% |
+| With explicit rules | 97% |
+
+The checks are static and based on regular expressions. They measure whether the code follows the rules, not whether it compiles or behaves correctly. Results vary slightly between runs.
+
+## Run it locally
+
+Requires Node 22 and npm 11 or later.
 
 ```bash
-# development
-$ npm run start
-
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
+git clone https://github.com/aleexst99/ai-gateway.git
+cd ai-gateway
+npm install
 ```
 
-## Run tests
+Create a `.env` file in the project root:
+
+```
+ANTHROPIC_API_KEY=your-key
+ACCESS_CODE=any-code-you-choose
+PORT=3001
+CORS_ORIGIN=http://localhost:4200
+```
 
 ```bash
-# unit tests
-$ npm run test
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
+npm run start:dev   # http://localhost:3001
 ```
 
-## Deployment
-
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+Try the agent from the terminal, using the code you chose:
 
 ```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
+curl -N -X POST http://localhost:3001/llm/agent/stream \
+  -H "Content-Type: application/json" \
+  -H "x-access-code: any-code-you-choose" \
+  -d '{"messages":[{"role":"user","content":"What is the latest version of rxjs?"}]}'
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+To run the evals, clone `ai-dev-assistant` next to this folder: the prompts are read from there. They call the Claude API, so they have a cost.
 
-## Observability
+## Project structure
 
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
-
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
-
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
-
-To add it to this project, run this and approve the code it prints at [observe.nestjs.com/link](https://observe.nestjs.com/link) - signing up for free if you have no account:
-
-```bash
-$ npx @nestjs/observe link
+```
+src/
+├── main.ts          # Validation, CORS and proxy settings
+├── app.module.ts    # Configuration and rate limiting
+├── auth/            # Access code guard
+└── llm/             # Streaming endpoint, agent loop, event protocol and tools
+evals/               # Tasks, checks and runner
 ```
 
-It installs `@nestjs/observe`, wires it into `AppModule` and `main.ts`, and writes the app key and secret into `.env`, which every `nest start` script (`start`, `start:dev`, `start:debug`) then loads. In production, set `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment instead.
+[AGENTS.md](AGENTS.md) documents the architecture and conventions in detail, for people and for AI coding agents.
 
-Or do it by hand:
+## Known limitations
 
-```bash
-$ npm install @nestjs/observe
-```
+- The unit tests for the LLM module are still the generated ones and fail, because they do not mock the configuration or the Anthropic client.
+- Rate-limit counters live in memory. Running several instances would need a shared store such as Redis.
+- Tool inputs are not validated at runtime yet.
 
-Then follow the [setup guide](https://docs.nestjs.com/observability/sdk) - it takes a single import and an app key.
+## Stack
 
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+NestJS 12 · TypeScript · Anthropic SDK · class-validator · Vitest · deployed on Render
