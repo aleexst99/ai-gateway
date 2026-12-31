@@ -190,6 +190,5 @@ Over the limit the response is `429 Too Many Requests`. Responses carry `X-RateL
 
 - `LlmService` does too much (client, chat, agent loop, tool registry). Planned: move the agent into its own `AgentModule` under `src/agent/`.
 - Tool inputs are cast with `as`, not validated at runtime.
-- The generated `*.spec.ts` files for the LLM module fail: they do not provide a mocked `ConfigService` or Anthropic client.
 - Rate-limit counters are in memory: a restart resets them, and several instances would need a shared store (Redis).
 - The access code is one shared secret, not per-user authentication: anyone who has it can use the agent within the rate limit. Rotate it by changing `ACCESS_CODE`. The Anthropic spending limit is the final cost cap.
