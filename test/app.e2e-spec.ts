@@ -23,6 +23,20 @@ describe('AppController (e2e)', () => {
       .expect('Hello World!');
   });
 
+  it('/auth/verify (POST) acepta el código correcto', () => {
+    return request(app.getHttpServer())
+      .post('/auth/verify')
+      .set('x-access-code', 'test-code')
+      .expect(204);
+  });
+
+  it('/llm/agent/stream (POST) rechaza las peticiones sin código', () => {
+    return request(app.getHttpServer())
+      .post('/llm/agent/stream')
+      .send({ messages: [{ role: 'user', content: 'hola' }] })
+      .expect(401);
+  });
+
   afterEach(async () => {
     await app.close();
   });

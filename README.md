@@ -98,7 +98,6 @@ evals/               # Tasks, checks and runner
 
 ## Known limitations
 
-- The unit tests for the LLM module are still the generated ones and fail, because they do not mock the configuration or the Anthropic client.
 - Rate-limit counters live in memory. Running several instances would need a shared store such as Redis.
 - Tool inputs are not validated at runtime yet.
 
